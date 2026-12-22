@@ -78,7 +78,7 @@ static float        s_cal_v_ref     = 3.30f;
 static uint8_t      s_cal_r_idx     = 5U; /* 默认 1000Ω */
 
 /* 短提示浮窗（如保存成功提示） */
-static char         s_toast_msg[24] = {0};
+static char         s_toast_msg[48] = {0};
 static uint32_t     s_toast_until   = 0U;
 
 /* 周期调度时间戳 */
@@ -354,33 +354,33 @@ static void Render_MeasurePage(void)
     char num1[16], num2[16];
     const MeasResult_t *m = &s_disp_meas;
 
-    /* 1. 顶部反色状态栏 */
-    OLED_FillRect(0, 0, 128, 9, true);
+    /* 1. 顶部反色状态栏（y=0..13，12x12 汉字居中） */
+    OLED_FillRect(0, 0, 128, 14, true);
     if (s_mode == MODE_VOLT) {
-        OLED_DrawStr6x8(2, 1, "DC VOLT CH0", true);
+        OLED_DrawUTF8(2, 1, "直流电压 CH0", true);
     } else if (s_mode == MODE_RES) {
-        OLED_DrawStr6x8(2, 1, "RES 100-10k", true);
+        OLED_DrawUTF8(2, 1, "电阻测量 CH1", true);
     } else {
-        OLED_DrawStr6x8(2, 1, "CONT <50", true);
-        OLED_DrawChar6x8(50, 1, OLED_CHAR_OHM, true);
+        OLED_DrawUTF8(2, 1, "通断测试 <50", true);
+        OLED_DrawChar6x8(74, 3, OLED_CHAR_OHM, true);
     }
-    OLED_DrawStr6x8(90, 1, s_is_hold ? "[HOLD]" : "[RUN ]", true);
+    OLED_DrawUTF8(102, 1, s_is_hold ? "保持" : "实时", true);
 
-    /* 2. 主数值区（y=13..28，12x16 大字） */
+    /* 2. 主数值区（y=16..31，数字用 12x16 大字，中文状态用 12x12 居中） */
     if (s_mode == MODE_VOLT) {
         if (m->volt_over) {
-            OLED_DrawStr12x16(10, 14, "OVER >5V");
+            OLED_DrawUTF8Centered(18, "超出量程(>5V)", false);
         } else {
             fmt_fixed(num1, sizeof(num1), m->volt_in, 2);
             snprintf(line, sizeof(line), "%6s V", num1);
-            OLED_DrawStr12x16(12, 14, line);
+            OLED_DrawStr12x16(12, 16, line);
         }
 
-        /* 副行 1：原始 ADC 与 ADC 引脚电压 */
+        /* 副行 1：原始 ADC 与引脚电压 */
         fmt_fixed(num1, sizeof(num1), m->raw_adc, 1);
         fmt_fixed(num2, sizeof(num2), m->pin_volt, 3);
         snprintf(line, sizeof(line), "ADC:%-6s U:%sV", num1, num2);
-        OLED_DrawStr6x8(0, 35, line, false);
+        OLED_DrawStr6x8(0, 34, line, false);
 
         /* 副行 2：选做 MAX/MIN */
         if (s_minmax_valid) {
@@ -390,14 +390,18 @@ static void Render_MeasurePage(void)
         } else {
             snprintf(line, sizeof(line), "MN:--.--  MX:--.--");
         }
-        OLED_DrawStr6x8(0, 45, line, false);
+        OLED_DrawStr6x8(0, 43, line, false);
+
+        /* 底部分割线与中文操作提示 */
+        OLED_DrawHLine(0, 51, 128, true);
+        OLED_DrawUTF8Centered(52, "模式 保持 长按校准", false);
     } else if (s_mode == MODE_RES) {
         if (m->res_state == RES_STATE_OPEN) {
-            OLED_DrawStr12x16(22, 14, "  OPEN  ");
+            OLED_DrawUTF8Centered(18, "开路 (OPEN)", false);
         } else if (m->res_state == RES_STATE_OVER) {
-            OLED_DrawStr12x16(10, 14, "OVER>10k");
+            OLED_DrawUTF8Centered(18, "超量程(>10k)", false);
         } else if (m->res_state == RES_STATE_UNDER) {
-            OLED_DrawStr12x16(10, 14, "LOW <100");
+            OLED_DrawUTF8Centered(18, "偏小(<100\x7F)", false);
         } else {
             if (m->res_cal_ohm >= 1000.0f) {
                 fmt_fixed(num1, sizeof(num1), m->res_cal_ohm / 1000.0f, 2);
@@ -406,18 +410,19 @@ static void Render_MeasurePage(void)
                 fmt_fixed(num1, sizeof(num1), m->res_cal_ohm, 1);
                 snprintf(line, sizeof(line), "%6s %c", num1, OLED_CHAR_OHM);
             }
-            OLED_DrawStr12x16(12, 14, line);
+            OLED_DrawStr12x16(12, 16, line);
         }
 
-        /* 副行 1：原始 ADC + 断电测量安全提示 */
+        /* 副行 1：原始 ADC 或参考阻值 */
         if (m->res_state == RES_STATE_UNDER) {
             fmt_fixed(num1, sizeof(num1), m->res_cal_ohm, 1);
-            snprintf(line, sizeof(line), "R:%s%c  PWR OFF!", num1, OLED_CHAR_OHM);
+            snprintf(line, sizeof(line), "R:%s%c  ADC:%d", num1, OLED_CHAR_OHM, (int)(m->raw_adc + 0.5f));
         } else {
-            fmt_fixed(num1, sizeof(num1), m->raw_adc, 0);
-            snprintf(line, sizeof(line), "ADC:%-4s   PWR OFF!", num1);
+            fmt_fixed(num1, sizeof(num1), m->raw_adc, 1);
+            fmt_fixed(num2, sizeof(num2), m->pin_volt, 2);
+            snprintf(line, sizeof(line), "ADC:%-6s U:%sV", num1, num2);
         }
-        OLED_DrawStr6x8(0, 35, line, false);
+        OLED_DrawStr6x8(0, 34, line, false);
 
         /* 副行 2：选做 MAX/MIN */
         if (s_minmax_valid) {
@@ -427,120 +432,123 @@ static void Render_MeasurePage(void)
         } else {
             snprintf(line, sizeof(line), "MN:---     MX:---");
         }
-        OLED_DrawStr6x8(0, 45, line, false);
+        OLED_DrawStr6x8(0, 43, line, false);
+
+        /* 底部：断电测量安全提醒 */
+        OLED_DrawHLine(0, 51, 128, true);
+        OLED_DrawUTF8Centered(52, "仅测断电! 长按校准", false);
     } else {
         /* 通断档 */
         if (m->res_state == RES_STATE_OPEN) {
-            OLED_DrawStr12x16(22, 14, "  OPEN  ");
+            OLED_DrawUTF8Centered(18, "开路 (OPEN)", false);
         } else if (m->cont_short) {
-            OLED_DrawStr12x16(16, 14, "SHORT! *");
+            OLED_DrawUTF8Centered(18, "导通! 蜂鸣", false);
         } else {
-            OLED_DrawStr12x16(16, 14, "NO CONT ");
+            OLED_DrawUTF8Centered(18, "未导通", false);
         }
 
         if (m->res_state == RES_STATE_OPEN) {
-            snprintf(line, sizeof(line), "R: OPEN    PWR OFF!");
+            snprintf(line, sizeof(line), "R: OPEN   ADC:%d", (int)(m->raw_adc + 0.5f));
         } else {
             FormatResCompact(num1, sizeof(num1), m->res_cal_ohm);
-            snprintf(line, sizeof(line), "R:%-8s PWR OFF!", num1);
+            snprintf(line, sizeof(line), "R:%-7s ADC:%d", num1, (int)(m->raw_adc + 0.5f));
         }
-        OLED_DrawStr6x8(0, 35, line, false);
+        OLED_DrawStr6x8(0, 34, line, false);
 
-        snprintf(line, sizeof(line), "BEEP:%-3s  ADC:%d",
-                 m->cont_short ? "ON" : "OFF", (int)(m->raw_adc + 0.5f));
-        OLED_DrawStr6x8(0, 45, line, false);
+        snprintf(line, sizeof(line), "TH:<50%c   BEEP:%s",
+                 OLED_CHAR_OHM, m->cont_short ? "ON" : "OFF");
+        OLED_DrawStr6x8(0, 43, line, false);
+
+        OLED_DrawHLine(0, 51, 128, true);
+        OLED_DrawUTF8Centered(52, "仅测断电! 长按校准", false);
     }
-
-    /* 3. 底部分割线与操作提示 */
-    OLED_DrawHLine(0, 54, 128, true);
-    OLED_DrawStr6x8(0, 56, "M:Mod H:Hld LM:Cal", false);
 }
 
 static void Render_CalMenuPage(void)
 {
     static const char *items[6] = {
-        "1.V Zero (Short 0V)",
-        "2.V Gain (Ref Volt)",
-        "3.R Zero (Short 0R)",
-        "4.R Gain (Ref Res)",
-        "5.Reset Defaults",
-        "6.Exit Calib"
+        "1.电压零点(短接0V)",
+        "2.电压增益校准",
+        "3.电阻零点(短接0\x7F)",
+        "4.电阻增益校准",
+        "5.恢复默认参数",
+        "6.退出校准"
     };
 
-    OLED_FillRect(0, 0, 128, 9, true);
-    OLED_DrawStr6x8(2, 1, "CALIB MENU (FLASH)", true);
+    OLED_FillRect(0, 0, 128, 14, true);
+    OLED_DrawUTF8(2, 1, "校准菜单 (Flash)", true);
 
-    /* 显示 4 行窗口，跟随光标滚动 */
+    /* 显示 3 行 12x12 中文列表，跟随光标滚动 */
     uint8_t top = 0U;
-    if (s_cal_cursor >= 4U) {
-        top = (uint8_t)(s_cal_cursor - 3U);
+    if (s_cal_cursor >= 3U) {
+        top = (uint8_t)(s_cal_cursor - 2U);
     }
-    for (uint8_t row = 0; row < 4U; row++) {
+    for (uint8_t row = 0; row < 3U; row++) {
         uint8_t idx = (uint8_t)(top + row);
         if (idx >= 6U) break;
         bool sel = (idx == s_cal_cursor);
-        uint8_t y = (uint8_t)(12U + row * 10U);
+        uint8_t y = (uint8_t)(15U + row * 12U);
         if (sel) {
-            OLED_FillRect(0, (uint8_t)(y - 1U), 128, 9, true);
+            OLED_FillRect(0, y, 128, 12, true);
         }
-        OLED_DrawStr6x8(2, y, sel ? ">" : " ", sel);
-        OLED_DrawStr6x8(10, y, items[idx], sel);
+        OLED_DrawUTF8(1, y, sel ? ">" : " ", sel);
+        OLED_DrawUTF8(8, y, items[idx], sel);
     }
 
-    OLED_DrawHLine(0, 54, 128, true);
-    OLED_DrawStr6x8(0, 56, "U/D:Sel H:OK M:Exit", false);
+    OLED_DrawHLine(0, 51, 128, true);
+    OLED_DrawUTF8Centered(52, "上下选  确认  退出", false);
 }
 
 static void Render_CalVGainPage(void)
 {
     char line[48], num1[16], num2[16];
 
-    OLED_FillRect(0, 0, 128, 9, true);
-    OLED_DrawStr6x8(2, 1, "VOLT GAIN CALIB", true);
+    OLED_FillRect(0, 0, 128, 14, true);
+    OLED_DrawUTF8Centered(1, "电压增益校准", true);
 
     fmt_fixed(num1, sizeof(num1), s_cal_v_ref, 2);
-    snprintf(line, sizeof(line), "Ref : %s V", num1);
-    OLED_DrawStr6x8(2, 14, line, false);
+    snprintf(line, sizeof(line), "标准: %s V", num1);
+    OLED_DrawUTF8(4, 16, line, false);
 
     fmt_fixed(num1, sizeof(num1), s_live_meas.volt_in, 2);
-    snprintf(line, sizeof(line), "Now : %s V", num1);
-    OLED_DrawStr6x8(2, 25, line, false);
+    snprintf(line, sizeof(line), "当前: %s V", num1);
+    OLED_DrawUTF8(4, 29, line, false);
 
     fmt_fixed(num1, sizeof(num1), s_live_meas.raw_adc, 1);
     fmt_fixed(num2, sizeof(num2), s_calib.volt_gain, 3);
-    snprintf(line, sizeof(line), "ADC:%-5s G:%s", num1, num2);
-    OLED_DrawStr6x8(2, 36, line, false);
+    snprintf(line, sizeof(line), "ADC:%-6s G:%s", num1, num2);
+    OLED_DrawStr6x8(4, 42, line, false);
 
-    OLED_DrawHLine(0, 54, 128, true);
-    OLED_DrawStr6x8(0, 56, "U/D:Ref H:Save M:Bk", false);
+    OLED_DrawHLine(0, 51, 128, true);
+    OLED_DrawUTF8Centered(52, "调值  确认保存", false);
 }
 
 static void Render_CalRGainPage(void)
 {
     char line[48], num1[16], num2[16];
 
-    OLED_FillRect(0, 0, 128, 9, true);
-    OLED_DrawStr6x8(2, 1, "RES GAIN CALIB", true);
+    OLED_FillRect(0, 0, 128, 14, true);
+    OLED_DrawUTF8Centered(1, "电阻增益校准", true);
 
     FormatResCompact(num1, sizeof(num1), s_ref_res_table[s_cal_r_idx]);
-    snprintf(line, sizeof(line), "Ref : %s", num1);
-    OLED_DrawStr6x8(2, 14, line, false);
+    snprintf(line, sizeof(line), "标准: %s", num1);
+    OLED_DrawUTF8(4, 16, line, false);
 
     if (s_live_meas.res_state == RES_STATE_OPEN) {
-        snprintf(line, sizeof(line), "Now : OPEN");
+        snprintf(line, sizeof(line), "当前: 开路");
     } else {
         FormatResCompact(num1, sizeof(num1), s_live_meas.res_cal_ohm);
-        snprintf(line, sizeof(line), "Now : %s", num1);
+        snprintf(line, sizeof(line), "当前: %s", num1);
     }
-    OLED_DrawStr6x8(2, 25, line, false);
+    OLED_DrawUTF8(4, 29, line, false);
 
     fmt_fixed(num1, sizeof(num1), s_live_meas.raw_adc, 1);
     fmt_fixed(num2, sizeof(num2), s_calib.res_gain, 3);
-    snprintf(line, sizeof(line), "ADC:%-5s G:%s", num1, num2);
-    OLED_DrawStr6x8(2, 36, line, false);
+    snprintf(line, sizeof(line), "ADC:%-6s G:%s", num1, num2);
+    OLED_DrawStr6x8(4, 42, line, false);
 
-    OLED_DrawHLine(0, 54, 128, true);
-    OLED_DrawStr6x8(0, 56, "U/D:Ref H:Save M:Bk", false);
+    OLED_DrawHLine(0, 51, 128, true);
+    OLED_DrawUTF8Centered(52, "调值  确认保存", false);
 }
 
 static void Render_OLED(void)
@@ -555,16 +563,16 @@ static void Render_OLED(void)
         default:            Render_MeasurePage();  break;
     }
 
-    /* 弹出提示框（覆盖在中间） */
+    /* 弹出中文提示框（居中覆盖） */
     if ((int32_t)(s_toast_until - HAL_GetTick()) > 0 && s_toast_msg[0] != '\0') {
-        OLED_FillRect(6, 20, 116, 24, false);
-        OLED_DrawHLine(6, 20, 116, true);
-        OLED_DrawHLine(6, 43, 116, true);
+        OLED_FillRect(4, 20, 120, 24, false);
+        OLED_DrawHLine(4, 20, 120, true);
+        OLED_DrawHLine(4, 43, 120, true);
         for (uint8_t y = 20; y < 44; y++) {
-            OLED_DrawPixel(6, y, true);
-            OLED_DrawPixel(121, y, true);
+            OLED_DrawPixel(4, y, true);
+            OLED_DrawPixel(123, y, true);
         }
-        OLED_DrawStr6x8(12, 28, s_toast_msg, false);
+        OLED_DrawUTF8Centered(26, s_toast_msg, false);
     }
 
     OLED_Refresh();
@@ -577,13 +585,13 @@ static void DoCalib_VoltZero(void)
 {
     float raw = ADC_ReadChannelTrimmedMean(ADC_CHANNEL_0);
     if (raw > 300.0f) {
-        ShowToast("ERR: NOT 0V INPUT", 1200);
+        ShowToast("输入非零!", 1200);
         Buzzer_BeepMs(150);
         return;
     }
     s_calib.volt_zero_adc = raw;
     bool ok = Calib_Save(&s_calib);
-    ShowToast(ok ? "V-ZERO SAVED!" : "FLASH ERR!", 1200);
+    ShowToast(ok ? "电压零点已保存" : "保存失败!", 1200);
     Buzzer_BeepMs(60);
 
     char msg[80], s_z[16];
@@ -597,20 +605,20 @@ static void DoCalib_VoltGain(void)
     float raw = ADC_ReadChannelTrimmedMean(ADC_CHANNEL_0);
     float adc_corr = raw - s_calib.volt_zero_adc;
     if (adc_corr < 15.0f) {
-        ShowToast("ERR: ADC TOO LOW", 1200);
+        ShowToast("信号过低!", 1200);
         Buzzer_BeepMs(150);
         return;
     }
     float v_unscaled = (adc_corr / ADC_FULL_SCALE) * ADC_VREF_V * VOLT_DIV_RATIO;
     float new_gain   = s_cal_v_ref / v_unscaled;
     if (new_gain < 0.25f || new_gain > 4.0f) {
-        ShowToast("ERR: GAIN RANGE", 1200);
+        ShowToast("超出范围!", 1200);
         Buzzer_BeepMs(150);
         return;
     }
     s_calib.volt_gain = new_gain;
     bool ok = Calib_Save(&s_calib);
-    ShowToast(ok ? "V-GAIN SAVED!" : "FLASH ERR!", 1200);
+    ShowToast(ok ? "电压增益已保存" : "保存失败!", 1200);
     Buzzer_BeepMs(60);
 
     char msg[96], s_g[16], s_r[16];
@@ -624,20 +632,20 @@ static void DoCalib_ResZero(void)
 {
     float raw = ADC_ReadChannelTrimmedMean(ADC_CHANNEL_1);
     if (raw >= (float)RES_OPEN_ADC_THRESH) {
-        ShowToast("ERR: PROBE OPEN!", 1200);
+        ShowToast("表笔开路!", 1200);
         Buzzer_BeepMs(150);
         return;
     }
     float denom = ADC_FULL_SCALE - raw;
     float r_raw = RES_REF_OHM * (raw / denom);
     if (r_raw > 100.0f) {
-        ShowToast("ERR: NOT SHORTED", 1200);
+        ShowToast("未短接!", 1200);
         Buzzer_BeepMs(150);
         return;
     }
     s_calib.res_zero_ohm = r_raw;
     bool ok = Calib_Save(&s_calib);
-    ShowToast(ok ? "R-ZERO SAVED!" : "FLASH ERR!", 1200);
+    ShowToast(ok ? "电阻零点已保存" : "保存失败!", 1200);
     Buzzer_BeepMs(60);
 
     char msg[80], s_z[16];
@@ -650,7 +658,7 @@ static void DoCalib_ResGain(void)
 {
     float raw = ADC_ReadChannelTrimmedMean(ADC_CHANNEL_1);
     if (raw >= (float)RES_OPEN_ADC_THRESH || raw < 30.0f) {
-        ShowToast("ERR: CHECK PROBE", 1200);
+        ShowToast("请检查表笔!", 1200);
         Buzzer_BeepMs(150);
         return;
     }
@@ -658,20 +666,20 @@ static void DoCalib_ResGain(void)
     float r_raw = RES_REF_OHM * (raw / denom);
     float r_net = r_raw - s_calib.res_zero_ohm;
     if (r_net < 10.0f) {
-        ShowToast("ERR: R TOO SMALL", 1200);
+        ShowToast("阻值过小!", 1200);
         Buzzer_BeepMs(150);
         return;
     }
     float ref_ohm  = s_ref_res_table[s_cal_r_idx];
     float new_gain = ref_ohm / r_net;
     if (new_gain < 0.25f || new_gain > 4.0f) {
-        ShowToast("ERR: GAIN RANGE", 1200);
+        ShowToast("超出范围!", 1200);
         Buzzer_BeepMs(150);
         return;
     }
     s_calib.res_gain = new_gain;
     bool ok = Calib_Save(&s_calib);
-    ShowToast(ok ? "R-GAIN SAVED!" : "FLASH ERR!", 1200);
+    ShowToast(ok ? "电阻增益已保存" : "保存失败!", 1200);
     Buzzer_BeepMs(60);
 
     char msg[96], s_g[16], s_r[16];
@@ -714,19 +722,19 @@ static void Handle_Keys(void)
             Buzzer_BeepMs(30);
         } else if (e_hold == KEY_EVT_LONG) {
             ResetMinMax();
-            ShowToast("MIN/MAX CLEARED", 900);
+            ShowToast("极值已清零", 900);
             Buzzer_BeepMs(50);
         }
 
         /* 测量页下 KEY_UP 短按也可快速清零 MIN/MAX，KEY_DOWN 短按可立即串口发一帧 */
         if (e_up == KEY_EVT_SHORT) {
             ResetMinMax();
-            ShowToast("MIN/MAX CLEARED", 800);
+            ShowToast("极值已清零", 800);
             Buzzer_BeepMs(25);
         }
         if (e_down == KEY_EVT_SHORT) {
             Report_UART();
-            ShowToast("UART FRAME SENT", 600);
+            ShowToast("串口已发送", 600);
             Buzzer_BeepMs(25);
         }
     } else if (s_ui_page == UI_CAL_MENU) {
@@ -750,7 +758,7 @@ static void Handle_Keys(void)
                 case 3: s_ui_page = UI_CAL_R_GAIN; Buzzer_BeepMs(25); break;
                 case 4:
                     (void)Calib_ResetAndSave(&s_calib);
-                    ShowToast("DEFAULTS SAVED!", 1200);
+                    ShowToast("已恢复默认参数", 1200);
                     Buzzer_BeepMs(60);
                     UART_SendStr("[CAL] RESET TO DEFAULTS\r\n");
                     break;
@@ -825,11 +833,10 @@ void MeterApp_Init(void)
 
     /* 4. 开机欢迎画面与串口启动信息 */
     OLED_Clear();
-    OLED_DrawStr12x16(10, 8,  "DC METER");
-    OLED_DrawStr6x8(10, 30, "0-5V / 100-10k", false);
-    OLED_DrawChar6x8(94, 30, OLED_CHAR_OHM, false);
-    OLED_DrawStr6x8(10, 42, loaded ? "Calib: Flash OK" : "Calib: Default", false);
-    OLED_DrawStr6x8(10, 54, "DO NOT TEST AC!", false);
+    OLED_DrawUTF8Centered(4,  "低压直流测量仪", false);
+    OLED_DrawUTF8Centered(20, "0-5V / 100-10k\x7F", false);
+    OLED_DrawUTF8Centered(34, loaded ? "校准: 已加载" : "校准: 默认", false);
+    OLED_DrawUTF8Centered(48, "严禁测量市电!", false);
     OLED_Refresh();
 
     char boot_msg[160], s_vz[16], s_vg[16], s_rz[16], s_rg[16], s_div[16];

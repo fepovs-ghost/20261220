@@ -1,4 +1,5 @@
 #include "oled_sh1106.h"
+#include "oled_font_cn12.h"
 #include "meter_config.h"
 #include "main.h"
 #include "spi.h"
@@ -290,4 +291,78 @@ void OLED_DrawStr12x16(uint8_t x, uint8_t y, const char *str)
         OLED_DrawChar12x16(cx, y, *str++);
         cx = (uint8_t)(cx + 12U);
     }
+}
+
+static const OledFontCn12_t *OLED_FindCn12(const uint8_t *utf8)
+{
+    for (uint32_t i = 0; i < OLED_FONT_CN12_COUNT; i++) {
+        if (OLED_FONT_CN12[i].utf8[0] == utf8[0] &&
+            OLED_FONT_CN12[i].utf8[1] == utf8[1] &&
+            OLED_FONT_CN12[i].utf8[2] == utf8[2]) {
+            return &OLED_FONT_CN12[i];
+        }
+    }
+    return NULL;
+}
+
+static void OLED_DrawCn12(uint8_t x, uint8_t y, const OledFontCn12_t *glyph, bool invert)
+{
+    for (uint8_t row = 0; row < 12U; row++) {
+        uint16_t bits = glyph->rows[row];
+        for (uint8_t col = 0; col < 12U; col++) {
+            bool pix = ((bits >> (11U - col)) & 0x01U) != 0U;
+            if (invert) pix = !pix;
+            OLED_DrawPixel((uint8_t)(x + col), (uint8_t)(y + row), pix);
+        }
+    }
+}
+
+uint8_t OLED_CalcUTF8Width(const char *str)
+{
+    uint16_t w = 0U;
+    const uint8_t *p = (const uint8_t *)str;
+    while (*p != '\0') {
+        if ((*p & 0xF0U) == 0xE0U && p[1] != '\0' && p[2] != '\0') {
+            w += 12U;
+            p += 3;
+        } else {
+            w += 6U;
+            p += 1;
+        }
+    }
+    return (w > 255U) ? 255U : (uint8_t)w;
+}
+
+void OLED_DrawUTF8(uint8_t x, uint8_t y, const char *str, bool invert)
+{
+    uint8_t cx = x;
+    const uint8_t *p = (const uint8_t *)str;
+    while (*p != '\0') {
+        if ((*p & 0xF0U) == 0xE0U && p[1] != '\0' && p[2] != '\0') {
+            if (cx + 12U > OLED_WIDTH) break;
+            const OledFontCn12_t *g = OLED_FindCn12(p);
+            if (g != NULL) {
+                OLED_DrawCn12(cx, y, g, invert);
+            } else {
+                OLED_DrawChar6x8(cx, (uint8_t)(y + 2U), '?', invert);
+            }
+            cx = (uint8_t)(cx + 12U);
+            p += 3;
+        } else {
+            if (cx + 6U > OLED_WIDTH) break;
+            if (invert) {
+                OLED_FillRect(cx, y, 6U, 12U, true);
+            }
+            OLED_DrawChar6x8(cx, (uint8_t)(y + 2U), (char)(*p), invert);
+            cx = (uint8_t)(cx + 6U);
+            p += 1;
+        }
+    }
+}
+
+void OLED_DrawUTF8Centered(uint8_t y, const char *str, bool invert)
+{
+    uint8_t w = OLED_CalcUTF8Width(str);
+    uint8_t x = (w < OLED_WIDTH) ? (uint8_t)((OLED_WIDTH - w) / 2U) : 0U;
+    OLED_DrawUTF8(x, y, str, invert);
 }

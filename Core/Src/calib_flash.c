@@ -5,7 +5,7 @@
 #include <string.h>
 
 #define CALIB_MAGIC    0x4D545231UL  /* "MTR1" */
-#define CALIB_VERSION  1UL
+#define CALIB_VERSION  2UL           /* 升级版本号，自动清除旧 24 倍硬件残留的 Flash 校准参数 */
 
 static uint32_t Calib_CalcChecksum(const MeterCalib_t *cfg)
 {

@@ -27,4 +27,9 @@ void OLED_DrawStr6x8(uint8_t x, uint8_t y, const char *str, bool invert);
 void OLED_DrawChar12x16(uint8_t x, uint8_t y, char ch);
 void OLED_DrawStr12x16(uint8_t x, uint8_t y, const char *str);
 
+/* UTF-8 中英文混排（汉字 12x12，ASCII 6x8 自动垂直居中对齐） */
+uint8_t OLED_CalcUTF8Width(const char *str);
+void OLED_DrawUTF8(uint8_t x, uint8_t y, const char *str, bool invert);
+void OLED_DrawUTF8Centered(uint8_t y, const char *str, bool invert);
+
 #endif /* __OLED_SH1106_H */

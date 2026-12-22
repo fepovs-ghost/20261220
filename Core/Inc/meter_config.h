@@ -11,15 +11,14 @@
 #define ADC_FULL_SCALE          4095.0f
 
 /* ZJC 直流电压检测模块衰减倍数：
- * 当前板子实测电阻：R1=R2=24k(243), R3=R4=1k(1001) -> 衰减 24.0 倍 (Uin = 24 * Uout)
- * 若后续将 R3/R4 换为 12k(1202) -> 改为 2.0f
- * 若后续将 R3/R4 换为 10k(1002) -> 改为 2.4f
+ * R1=R2=2k(202), R3=R4=1k(1001) 理论为 2.0 倍；
+ * 结合 5.00V 实测 U_pin=2.51~2.54V（均值 2.525V）拟合修正为 5.00 / 2.525 = 1.980f
  */
-#define VOLT_DIV_RATIO          24.0f
+#define VOLT_DIV_RATIO          1.980f
 
-/* 电压量程与超量程提示阈值（任务书要求 0~5V，显示到 0.01V） */
+/* 电压量程与超量程提示阈值（任务书要求 0~5V，留出 0.5V 余量避免 5V 误报超量程） */
 #define VOLT_RATED_MAX_V        5.00f
-#define VOLT_OVER_THRESH_V      5.20f
+#define VOLT_OVER_THRESH_V      5.50f
 #define VOLT_ADC_SAT_THRESH     4090U
 
 /* ============================================================================
